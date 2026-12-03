@@ -1,0 +1,4 @@
+interface:
+  display_name: "Interface d’Aube"
+  short_description: "Modifier l’interface et le rendu pixel art du jeu"
+  default_prompt: "Utilise $aube-interface pour modifier l’interface, les interactions ou le rendu pixel art d’Aube des civilisations."

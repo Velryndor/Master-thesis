@@ -8,15 +8,15 @@ signal advance_requested
 signal pause_requested
 signal speed_requested
 signal center_requested
-signal save_requested
-signal load_requested
 signal restart_requested
 signal fullscreen_requested
 signal quit_requested
+signal header_resized(height: float)
 
 const Catalog = preload("res://scripts/catalog.gd")
 const Simulation = preload("res://scripts/sim.gd")
 const WorldView = preload("res://scripts/world_view.gd")
+const BuildingTooltipButton = preload("res://scripts/building_tooltip_button.gd")
 const DISPLAY_FONT = preload("res://assets/ui/NotoSerifDisplay-Regular.ttf")
 const ICON_PATH := "res://assets/ui/"
 const GOLD := Color("#efbb76")
@@ -28,16 +28,22 @@ const PANEL := Color("#202920")
 const BORDER := Color("#54604b")
 const INSET := Color("#2d392c")
 const ACTIVE := Color("#49432e")
+const HEADER_OVERLAYS := ["Journal", "Inspection", "Toast"]
 
 var root: Control
-var _resources: HBoxContainer
+var _resources: GridContainer
+var _header: PanelContainer
 var _resource_values: Dictionary = {}
+var _cost_quantities: Array[Dictionary] = []
+var _cost_buttons: Array[BuildingTooltipButton] = []
 
 var _age_title: Label
 var _age_goal: Label
 var _goal_icon: TextureRect
 var _advance: Button
 var _build_list: HBoxContainer
+var _deck_center: CenterContainer
+var _deck: PanelContainer
 var _earlier: Button
 var _build_buttons: Dictionary = {}
 var _stick: Button
@@ -86,7 +92,14 @@ func build(sim: Simulation) -> void:
 	_build_deck()
 	_build_world_overlays()
 	_build_modal()
+	for panel_name in HEADER_OVERLAYS:
+		var panel := root.get_node(NodePath(panel_name)) as Control
+		panel.minimum_size_changed.connect(_position_header_overlays.call_deferred)
+	for label in [_age_goal, _inspection_body, _toast_text]:
+		label.resized.connect(_position_header_overlays.call_deferred)
 	refresh(sim)
+	_position_header_overlays.call_deferred()
+	_layout_deck.call_deferred()
 
 
 func refresh(sim: Simulation) -> void:
@@ -105,8 +118,10 @@ func refresh(sim: Simulation) -> void:
 		_inventory_values[id].text = str(sim.resources.get(id, 0))
 	_refresh_journal()
 	set_mode(_mode, _building_id)
+	_refresh_costs()
 	if _inspection.visible:
 		_refresh_inspection()
+	_position_header_overlays.call_deferred()
 
 
 
@@ -162,6 +177,7 @@ func notify(message: String, good: bool = true) -> void:
 	_toast_text.add_theme_color_override("font_color", LIGHT if good else RED)
 	_toast.modulate.a = 1.0
 	_toast.show()
+	_position_header_overlays.call_deferred()
 	_toast_tween = create_tween()
 	_toast_tween.tween_interval(3.2)
 	_toast_tween.tween_property(_toast, "modulate:a", 0.0, 0.30)
@@ -192,20 +208,25 @@ func show_victory() -> void:
 
 
 func _build_header() -> void:
-	var bar := _shell("TopBar", Vector4(0, 0, 1, 0), Vector4(0, 0, 0, 56), PANEL, BORDER, 0)
-	var row := _box(_pad(bar, 13, 4, 13, 4), false, 9)
+	_header = _shell("TopBar", Vector4(0, 0, 1, 0), Vector4(0, 0, 0, 56), PANEL, BORDER, 0)
+	_header.custom_minimum_size.y = 56
+	_header.minimum_size_changed.connect(_fit_header.call_deferred)
+	_header.resized.connect(_position_header_overlays.call_deferred)
+	var row := _box(_pad(_header, 13, 4, 13, 4), false, 9)
 	var identity := _box(row, false, 6)
 	identity.add_child(_picture(_icon("crest"), Vector2(35, 35)))
 	var brand := _display("Aube des civilisations", 19)
 	brand.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	identity.add_child(brand)
 	row.add_child(_separator(true))
-	_resources = _box(row, false, 5)
+	_resources = GridContainer.new()
+	_resources.name = "ResourceStocks"
+	_resources.add_theme_constant_override("h_separation", 5)
+	_resources.add_theme_constant_override("v_separation", 4)
+	_resources.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_resources.size_flags_vertical = Control.SIZE_SHRINK_CENTER
-	var space := Control.new()
-	space.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	space.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	row.add_child(space)
+	_resources.resized.connect(_layout_header_resources.call_deferred)
+	row.add_child(_resources)
 	var inventory := _icon_button("bag", "Tous les stocks", "Inventory")
 	inventory.pressed.connect(_show_inventory)
 	row.add_child(inventory)
@@ -215,6 +236,42 @@ func _build_header() -> void:
 	var menu := _icon_button("gear", "Menu de la partie", "Menu")
 	menu.pressed.connect(_show_menu)
 	row.add_child(menu)
+	root.resized.connect(_layout_header_resources.call_deferred)
+	_layout_header_resources.call_deferred()
+
+
+func header_height() -> float:
+	return _header.size.y if _header != null else 56.0
+
+
+func _layout_header_resources() -> void:
+	var row := _resources.get_parent() as HBoxContainer
+	var margin := row.get_parent() as MarginContainer
+	var available := root.size.x - _header.get_theme_stylebox("panel").get_minimum_size().x
+	available -= margin.get_theme_constant("margin_left") + margin.get_theme_constant("margin_right")
+	available -= row.get_theme_constant("separation") * (row.get_child_count() - 1)
+	for child in row.get_children():
+		if child != _resources:
+			available -= child.get_combined_minimum_size().x
+	var columns := maxi(1, floori((available + 5.0) / 77.0))
+	if _resources.columns != columns:
+		_resources.columns = columns
+	_fit_header.call_deferred()
+
+
+func _fit_header() -> void:
+	_header.size = Vector2(root.size.x, maxf(56.0, _header.get_combined_minimum_size().y))
+	_position_header_overlays()
+
+
+func _position_header_overlays() -> void:
+	var top := header_height() + 13.0
+	for name in HEADER_OVERLAYS:
+		var panel := root.get_node_or_null(NodePath(name)) as Control
+		if panel != null:
+			panel.position.y = top
+			panel.size.y = panel.get_combined_minimum_size().y
+	header_resized.emit(header_height())
 
 
 func _build_journal() -> void:
@@ -249,15 +306,18 @@ func _build_journal() -> void:
 
 
 func _build_deck() -> void:
-	var center := CenterContainer.new()
-	center.mouse_filter = Control.MOUSE_FILTER_IGNORE
-	root.add_child(center)
-	_place(center, Vector4(0, 1, 1, 1), Vector4(14, -89, -14, -13))
-	var deck := PanelContainer.new()
-	deck.name = "Deck"
-	deck.add_theme_stylebox_override("panel", _style(PANEL, BORDER, 7))
-	center.add_child(deck)
-	var row := _box(_pad(deck, 3, 3, 3, 3), false, 6)
+	_deck_center = CenterContainer.new()
+	_deck_center.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	_deck_center.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	root.add_child(_deck_center)
+	_place(_deck_center, Vector4(0, 1, 1, 1), Vector4(14, -111, -14, -13))
+	_deck = PanelContainer.new()
+	_deck.name = "Deck"
+	_deck.add_theme_stylebox_override("panel", _style(PANEL, BORDER, 7))
+	_deck_center.add_child(_deck)
+	_deck.minimum_size_changed.connect(_layout_deck.call_deferred)
+	root.resized.connect(_layout_deck.call_deferred)
+	var row := _box(_pad(_deck, 3, 3, 3, 3), false, 6)
 	_build_list = _box(row, false, 6)
 	_build_list.name = "BuildingList"
 	_stick = _icon_button("stick", "", "CraftStick")
@@ -273,6 +333,15 @@ func _build_deck() -> void:
 	_earlier.custom_minimum_size.y = 42
 	_earlier.pressed.connect(_show_earlier_buildings)
 	row.add_child(_earlier)
+
+
+func _layout_deck() -> void:
+	_deck_center.offset_top = -13.0 - _deck.get_combined_minimum_size().y
+	_deck_center.offset_bottom = -13.0
+	if _context != null:
+		var height := _context.size.y
+		_context.offset_top = _deck_center.offset_top - 4.0 - height
+		_context.offset_bottom = _deck_center.offset_top - 4.0
 
 
 func _build_world_overlays() -> void:
@@ -297,7 +366,7 @@ func _build_world_overlays() -> void:
 	detail.add_child(_inspection_body)
 	_inspection.hide()
 
-	_context = _shell("Placement", Vector4(0.5, 1, 0.5, 1), Vector4(-236, -147, 236, -93), PANEL, BORDER, 5)
+	_context = _shell("Placement", Vector4(0.5, 1, 0.5, 1), Vector4(-236, -169, 236, -115), PANEL, BORDER, 5)
 	_context.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	var placement := _box(_pad(_context, 7, 2, 4, 2), false, 6)
 	var hint := _box(placement, true, 0)
@@ -395,14 +464,6 @@ func _show_menu() -> void:
 		fullscreen_requested.emit()
 		_show_menu()
 	)
-	_menu_button("Sauvegarder", func():
-		close_modal()
-		save_requested.emit()
-	)
-	_menu_button("Recharger la sauvegarde", func():
-		close_modal()
-		load_requested.emit()
-	)
 	_menu_button("Chronologie des âges", _show_ages).name = "Timeline"
 	_menu_button("Nouvelle partie", _confirm_restart)
 	_menu_button("Quitter", func(): quit_requested.emit())
@@ -412,7 +473,7 @@ func _show_menu() -> void:
 
 func _confirm_restart() -> void:
 	_open_modal("restart", "Repartir de l’aube ?")
-	_modal_content.add_child(_label("La nouvelle partie remplacera la sauvegarde actuelle.", 15, MUTED, true))
+	_modal_content.add_child(_label("La progression de la partie en cours sera perdue.", 15, MUTED, true))
 	_menu_button("Revenir au menu", _show_menu)
 	_menu_button("Commencer une nouvelle partie", func():
 		close_modal()
@@ -468,14 +529,58 @@ func _show_earlier_buildings() -> void:
 			var item: Dictionary = Catalog.BUILDINGS[id]
 			if id == "camp" or item.age != age:
 				continue
-			var button := _menu_action(list, item.name, func():
-				close_modal()
-				building_requested.emit(id)
-			)
-			button.name = "Earlier_" + id
-			button.alignment = HORIZONTAL_ALIGNMENT_LEFT
-			button.icon = WorldView.building_icon(id)
-			button.tooltip_text = _building_tooltip(item)
+			_earlier_building_card(list, id, item)
+
+
+func _earlier_building_card(parent: Control, id: String, item: Dictionary) -> void:
+	var button := _button("", item)
+	button.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	button.pressed.connect(func():
+		close_modal()
+		building_requested.emit(id)
+	)
+	parent.add_child(button)
+	button.name = "Earlier_" + id
+	button.custom_minimum_size.y = 94 if item.input.is_empty() else 119
+	button.tooltip_text = _building_tooltip(item)
+
+	var content := MarginContainer.new()
+	content.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	button.add_child(content)
+	_place(content, Vector4(0, 0, 1, 1), Vector4(10, 7, -10, -7))
+	var column := _box(content, true, 4)
+	var title := _box(column, false, 7)
+	title.add_child(_picture(WorldView.building_icon(id), Vector2(30, 25)))
+	var name_label := _label(item.name, 15, LIGHT)
+	name_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	name_label.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	title.add_child(name_label)
+
+	var cost := _box(column, false, 5)
+	cost.name = "Cost"
+	var cost_label := _label("Coût", 12, MUTED)
+	cost_label.custom_minimum_size.x = 122
+	cost.add_child(cost_label)
+	_add_quantities(cost, item.cost, false, 20, true)
+
+	var benefit := _box(column, false, 5)
+	benefit.name = "Benefit"
+	var benefit_label := _label("Apport" if item.output.is_empty() else "Production / cycle", 12, MUTED)
+	benefit_label.custom_minimum_size.x = 122
+	benefit.add_child(benefit_label)
+	if item.output.is_empty():
+		var purpose: String = "Permet de passer au Néolithique." if id == "shelter" else item.description
+		benefit.add_child(_label(purpose, 12, GREEN))
+	else:
+		_add_quantities(benefit, item.output, true, 20)
+
+	if not item.input.is_empty():
+		var consumption := _box(column, false, 5)
+		consumption.name = "Consumption"
+		var consumption_label := _label("Consommation / cycle", 12, MUTED)
+		consumption_label.custom_minimum_size.x = 122
+		consumption.add_child(consumption_label)
+		_add_quantities(consumption, item.input, false, 20)
 
 
 func _show_inventory() -> void:
@@ -530,19 +635,20 @@ func _rebuild_resources() -> void:
 	_resource_values.clear()
 	for id in Catalog.RESOURCES:
 		var data: Dictionary = Catalog.RESOURCES[id]
-		if data.age != 0 and data.age != _current_age:
+		if data.age > _current_age:
 			continue
 		var chip := PanelContainer.new()
 		chip.tooltip_text = data.name
-		chip.custom_minimum_size = Vector2(56, 34)
+		chip.custom_minimum_size = Vector2(72, 34)
 		chip.add_theme_stylebox_override("panel", _style(INSET, Color("#485442"), 5))
 		_resources.add_child(chip)
 		var row := _box(chip, false, 3)
-		row.add_child(_picture(WorldView.resource_icon(id), Vector2(20, 20)))
+		row.add_child(_picture(WorldView.resource_icon(id), Vector2(24, 24)))
 		var count := _label("0", 14, LIGHT)
 		count.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 		row.add_child(count)
 		_resource_values[id] = count
+	_layout_header_resources.call_deferred()
 
 
 func _rebuild_buildings() -> void:
@@ -556,10 +662,10 @@ func _rebuild_buildings() -> void:
 
 
 func _building_card(id: String, item: Dictionary) -> void:
-	var card := _button("")
+	var card := _button("", item)
 	card.name = "Build_" + id
 	card.toggle_mode = true
-	card.custom_minimum_size = Vector2(151, 57)
+	card.custom_minimum_size = Vector2(151, 76)
 	card.tooltip_text = _building_tooltip(item)
 	card.pressed.connect(func(): building_requested.emit(id))
 	_build_buttons[id] = card
@@ -577,13 +683,27 @@ func _building_card(id: String, item: Dictionary) -> void:
 	title.max_lines_visible = 2
 	title.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
 	info.add_child(title)
+	var cost := _box(info, false, 2)
+	cost.name = "Cost"
+	cost.add_child(_label("Coût", 10, MUTED))
+	_add_quantities(cost, item.cost, false, 16, true)
 	var output := _box(info, false, 2)
+	output.name = "Benefit"
 	if item.output.is_empty():
 		var purpose := "Passage d’âge" if id == "shelter" else "Mission orbitale"
 		output.add_child(_label(purpose, 10, MUTED))
 	else:
-		_add_quantities(output, item.output, true, 13)
+		_add_quantities(output, item.output, true, 16)
 		output.add_child(_label("/ cycle", 10, MUTED))
+	card.custom_minimum_size.x = maxf(151, info.get_combined_minimum_size().x + 50)
+	content.minimum_size_changed.connect(_fit_building_card.bind(card, content).call_deferred)
+	title.resized.connect(_fit_building_card.bind(card, content).call_deferred)
+	_fit_building_card.call_deferred(card, content)
+
+
+func _fit_building_card(card: Button, content: HBoxContainer) -> void:
+	if is_instance_valid(card) and is_instance_valid(content):
+		card.custom_minimum_size.y = maxf(76.0, content.get_combined_minimum_size().y + 8.0)
 
 
 func _building_tooltip(item: Dictionary) -> String:
@@ -664,10 +784,31 @@ func _refresh_inspection() -> void:
 	_inspection.show()
 
 
-func _add_quantities(row: HBoxContainer, resources: Dictionary, show_gain: bool, icon_size: int) -> void:
+func _refresh_costs() -> void:
+	for index in range(_cost_quantities.size() - 1, -1, -1):
+		var cost: Dictionary = _cost_quantities[index]
+		if not is_instance_valid(cost.label):
+			_cost_quantities.remove_at(index)
+			continue
+		var enough: bool = _sim.resources.get(cost.resource, 0) >= cost.amount
+		cost.label.add_theme_color_override("font_color", GREEN if enough else RED)
+	for index in range(_cost_buttons.size() - 1, -1, -1):
+		var button := _cost_buttons[index]
+		if not is_instance_valid(button):
+			_cost_buttons.remove_at(index)
+			continue
+		button.refresh_costs(_sim.resources)
+
+
+func _add_quantities(row: HBoxContainer, resources: Dictionary, show_gain: bool, icon_size: int, construction_cost: bool = false) -> void:
 	for resource in resources:
 		var amount := "+%d" % resources[resource] if show_gain else str(resources[resource])
-		row.add_child(_label(amount, 11 if icon_size < 15 else 13, GREEN if show_gain else LIGHT))
+		var quantity := _label(amount, 11 if icon_size < 15 else 13, GREEN if show_gain else LIGHT)
+		if construction_cost:
+			var enough: bool = _sim.resources.get(resource, 0) >= resources[resource]
+			quantity.add_theme_color_override("font_color", GREEN if enough else RED)
+			_cost_quantities.append({"label": quantity, "resource": resource, "amount": resources[resource]})
+		row.add_child(quantity)
 		row.add_child(_picture(WorldView.resource_icon(resource), Vector2.ONE * icon_size))
 
 
@@ -701,8 +842,16 @@ func _place(control: Control, anchors: Vector4, offsets: Vector4) -> void:
 	control.offset_bottom = offsets.w
 
 
-func _button(title: String) -> Button:
-	var button := Button.new()
+func _button(title: String, building: Dictionary = {}) -> Button:
+	var button: Button
+	if building.is_empty():
+		button = Button.new()
+	else:
+		var building_button := BuildingTooltipButton.new()
+		building_button.building = building
+		building_button.refresh_costs(_sim.resources)
+		_cost_buttons.append(building_button)
+		button = building_button
 	button.text = title
 	button.focus_mode = Control.FOCUS_NONE
 	button.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND

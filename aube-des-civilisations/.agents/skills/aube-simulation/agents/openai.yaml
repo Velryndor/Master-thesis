@@ -1,0 +1,4 @@
+interface:
+  display_name: "Simulation d’Aube"
+  short_description: "Faire évoluer la simulation et l’économie du jeu"
+  default_prompt: "Utilise $aube-simulation pour modifier la récolte, la production ou la progression d’Aube des civilisations."

@@ -9,7 +9,7 @@ const SPRITE_TEXTURE := preload("res://assets/sprites.png")
 const SLOTS := preload("res://scripts/world_atlas.gd").SLOTS
 const Simulation := preload("res://scripts/sim.gd")
 const WorldLayout := preload("res://scripts/world_layout.gd")
-const ICON_ALIASES := {"ceramic": "bricks"}
+const ResourceIcons := preload("res://scripts/resource_icons.gd")
 const WALK_FRAMES := ["worker_0", "worker_1", "worker_0", "worker_2"]
 const CHIMNEYS := {
 	"clay_kiln": Vector2(0, -19),
@@ -80,10 +80,7 @@ static func building_icon(id: String) -> Texture2D:
 
 
 static func resource_icon(id: String) -> Texture2D:
-	var key := "icon_" + String(ICON_ALIASES.get(id, id))
-	if not SLOTS.has(key):
-		key = "icon_stone"
-	return _icon(key, Rect2(6, 12, 29, 25))
+	return ResourceIcons.icon(id)
 
 
 static func _icon(key: String, crop: Rect2) -> Texture2D:
@@ -345,14 +342,14 @@ func _draw_flashes() -> void:
 		var label: String = entry.label
 		var resource: String = entry.resource
 		var label_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
-		var row_width := label_width if resource.is_empty() else label_width + 12.0
+		var row_width := label_width if resource.is_empty() else label_width + 14.0
 		var offset := Vector2(-row_width / 2.0, -16 - 15 * age - float(entry.lift))
 		var baseline := (cell_center(entry.cell) + offset).round()
 		_effects.draw_string_outline(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 2, Color(0.10, 0.17, 0.16, opacity))
 		_effects.draw_string(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(entry.color, opacity))
 		if not resource.is_empty():
-			var icon_origin := baseline + Vector2(ceilf(label_width) + 1.0, -8.0)
-			_effects.draw_texture_rect(resource_icon(resource), Rect2(icon_origin, Vector2(11, 9)), false, Color(1.0, 1.0, 1.0, opacity))
+			var icon_origin := baseline + Vector2(ceilf(label_width) + 1.0, -10.0)
+			_effects.draw_texture_rect(resource_icon(resource), Rect2(icon_origin, Vector2(12, 12)), false, Color(1.0, 1.0, 1.0, opacity))
 
 
 func _draw_building_activity() -> void:

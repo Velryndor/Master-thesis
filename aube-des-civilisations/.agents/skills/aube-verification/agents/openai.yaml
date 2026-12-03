@@ -1,0 +1,4 @@
+interface:
+  display_name: "Vérification d’Aube"
+  short_description: "Vérifier le fonctionnement et la mise en page du jeu"
+  default_prompt: "Utilise $aube-verification pour vérifier une modification de comportement ou de mise en page d’Aube des civilisations."
