@@ -30,9 +30,11 @@ Examiner le code de sortie et les erreurs de script. Un test ciblé peut être l
 
 ## Vérifier le comportement observable
 
-Utiliser les opérations de simulation et les entrées normales du jeu pour le scénario visé. Pour une récolte, distinguer l’ordre, l’arrivée, le travail, la disparition, le retour et le crédit. Pour une recette, vérifier les stocks consommés et produits ainsi que le cas bloqué.
+Utiliser les opérations de simulation et les entrées normales du jeu. Pour une récolte, distinguer le prélèvement sur place du crédit au camp. Vérifier qu’un seul ordre déclenche plusieurs livraisons, que la dernière charge est limitée au solde et que la ressource disparaît à l’épuisement. Pour un extracteur, vérifier aussi le partage de la réserve, le relais du villageois et l’arrêt de la production à l’épuisement. Les scénarios sont dans [finite_resources.gd](../../../tests/finite_resources.gd).
 
-Dans un test d’interface headless, les événements peuvent être envoyés au viewport par `push_input`. Tenir compte de la transformation entre les coordonnées physiques de la fenêtre et le canevas logique. La configuration de référence 1920 × 1080 utilise une échelle d’interface de 1,5.
+Pour le placement, comparer le survol et la case effectivement construite. L’abri affiche sa case visée et la carrière signale aussi les gisements compatibles. Pour les gains, vérifier plusieurs cycles successifs avec un bâtiment hors sélection. Les interactions sont couvertes par [placement_ui.gd](../../../tests/placement_ui.gd).
+
+Dans un test d’interface headless, les événements peuvent être envoyés au viewport par `push_input`. Pour un survol lu par `Main._process` dans la fenêtre principale, appliquer la transformation de la fenêtre aux coordonnées logiques, appeler `Input.parse_input_event`, puis `Input.flush_buffered_events`. La configuration de référence 1920 × 1080 utilise une échelle d’interface de 1,5.
 
 Pour une carte ou un panneau, contrôler les descendants visibles et les caractères lorsque nécessaire. Tester la création naturelle, le texte long puis court et le redimensionnement. Attendre la stabilisation des conteneurs sans remplacer artificiellement leur disposition dans le test. Une séquence au repos aide à détecter une boucle de recalcul.
 

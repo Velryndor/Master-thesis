@@ -55,6 +55,7 @@ var _context_body: Label
 var _yield_badge: PanelContainer
 var _yield_icon: TextureRect
 var _yield_count: Label
+var _yield_remaining: Label
 
 
 var _toast: PanelContainer
@@ -146,12 +147,15 @@ func set_context(title: String, body: String, good: bool = true) -> void:
 	_context_body.add_theme_color_override("font_color", MUTED if good else RED)
 
 
-func set_yield_preview(resource: String, amount: int) -> void:
+func set_yield_preview(resource: String, amount: int, remaining: int = -1) -> void:
 	_yield_badge.visible = amount > 0
 	if amount <= 0:
 		return
 	_yield_icon.texture = WorldView.resource_icon(resource)
 	_yield_count.text = "+%d" % amount
+	_yield_remaining.visible = remaining >= 0
+	_yield_remaining.text = "· Réserve : %d" % remaining
+	_yield_badge.size = _yield_badge.get_combined_minimum_size().max(Vector2(60, 32))
 	var pointer := get_viewport().get_mouse_position() + Vector2(16, 13)
 	_yield_badge.position = pointer.clamp(Vector2.ZERO, (root.size - _yield_badge.size).max(Vector2.ZERO))
 
@@ -394,6 +398,9 @@ func _build_world_overlays() -> void:
 	_yield_icon = _picture(null, Vector2(19, 19))
 	_yield_icon.name = "YieldIcon"
 	yield_row.add_child(_yield_icon)
+	_yield_remaining = _label("", 12, MUTED)
+	_yield_remaining.name = "RemainingReserve"
+	yield_row.add_child(_yield_remaining)
 	_yield_badge.hide()
 
 	_toast = _shell("Toast", Vector4(0.5, 0, 0.5, 0), Vector4(-201, 70, 201, 70), Color("#303c2e"), BORDER, 5)
@@ -772,13 +779,21 @@ func _refresh_inspection() -> void:
 			_add_quantities(_inspection_recipe, building.output, true, 17)
 			_inspection_recipe.add_child(_label("/ cycle", 12, MUTED))
 	var status := _sim.production_status(_inspection_cell)
+	if not building.deposit.is_empty():
+		status += "\nRéserve : %d / %d · %s" % [
+			_sim.remaining_at(_inspection_cell), Catalog.DEPOSIT_CAPACITY[building.deposit],
+			Catalog.RESOURCES[building.deposit].name,
+		]
 	if building.output.is_empty():
 		status = building.description
 		if id == "shelter":
 			status = "Permet de passer au Néolithique."
 		elif id == "camp":
 			status = "Le villageois rapporte ses récoltes ici."
-	var color := GREEN if _sim.production_state(_inspection_cell) == "working" else MUTED
+	var state := _sim.production_state(_inspection_cell)
+	var color := GREEN if state == "working" else MUTED
+	if state == "exhausted":
+		color = RED
 	_inspection_body.add_theme_color_override("font_color", color)
 	_inspection_body.text = status
 	_inspection.show()

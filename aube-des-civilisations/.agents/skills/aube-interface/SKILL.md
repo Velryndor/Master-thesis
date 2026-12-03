@@ -15,6 +15,10 @@ Les quantités, les ressources et les recettes proviennent de [catalog.gd](../..
 
 Les cartes courantes montrent coût et rendement. Le catalogue des anciens âges montre aussi les consommations par cycle. L’en-tête affiche toutes les ressources dont l’âge de déblocage est atteint.
 
+## Placement sur la carte
+
+Le carré vert ou rouge et l’aperçu du bâtiment suivent la case visée. Les cadres dorés sont réservés aux gisements compatibles avec le bâtiment d’extraction choisi. Le survol et le clic de construction utilisent la même case de grille. Le placement passe par [Main](../../../scripts/main.gd) et [WorldView](../../../scripts/world_view.gd).
+
 ## Adapter la disposition au contenu réel
 
 Un `Button` contenant un enfant ancré ne propage pas automatiquement le minimum de cet enfant. Dans les cartes actuelles, la hauteur minimale découle du contenu et de ses marges. Examiner le texte sur deux lignes, les quantités et les icônes, y compris aux états survolé et sélectionné.
@@ -27,7 +31,7 @@ Les infobulles donnent une largeur utile aux textes avant le calcul de leur haut
 
 ## Employer les icônes communes
 
-Utiliser `WorldView.resource_icon(id)` pour les stocks, les coûts, les recettes et les aperçus. Les gains sur la carte passent par `flash_resource`. La source commune est [resource_icons.gd](../../../scripts/resource_icons.gd), qui décrit les dessins pixel art de 24 × 24 et met les textures en cache.
+Utiliser `WorldView.resource_icon(id)` pour les stocks, les coûts, les recettes et les aperçus. `flash_resource` affiche la quantité réellement produite à chaque cycle, même hors sélection. Les dessins pixel art de 24 × 24 et le cache des textures se trouvent dans [resource_icons.gd](../../../scripts/resource_icons.gd).
 
 Pour faire évoluer une icône, privilégier une silhouette reconnaissable à sa taille d’affichage, un contour lisible et des détails adaptés aux petits formats. Comparer les minerais, les métaux raffinés et les ressources proches. Les tailles actuelles vont de 12 pixels pour les gains à 24 pour l’en-tête et les infobulles.
 

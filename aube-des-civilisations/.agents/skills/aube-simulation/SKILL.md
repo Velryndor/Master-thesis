@@ -19,20 +19,22 @@ Faire évoluer les définitions existantes et les opérations de simulation util
 
 L’âge est un indice à partir de zéro. `new_game()` initialise la carte, le campement, les stocks et le villageois. Le jeu courant commence une nouvelle partie à chaque lancement et le bâton de fouille est facultatif. Une demande portant sur une autre fonctionnalité doit conserver ces comportements.
 
-`gather(cell)` réserve et met en file une récolte. `gather_reason` et `gather_amount` fournissent le motif d’échec et l’aperçu utilisés par l’interface. `update_harvest(delta)` fait avancer le trajet, le travail et le retour. Ses événements distinguent la fin du travail et le dépôt au camp. Le stock augmente au dépôt.
+`gather(cell)` réserve et met en file un trajet, puis désigne ce gisement pour les trajets automatiques suivants. Le villageois termine les ordres déjà en file dans leur ordre d’arrivée, puis retourne à la dernière cible acceptée tant qu’il reste des unités et que le stock peut recevoir la prochaine charge. `gather_reason` et `gather_amount` fournissent le motif d’échec et l’aperçu utilisés par l’interface.
 
-Les cibles actives ou en attente sont réservées contre les doublons et les constructions incompatibles. La capacité de stock réservée pour les chargements intervient également dans la production des bâtiments. Préserver la cohérence des ordres, des réservations et des rendements si une action est modifiée.
+`update_harvest(delta)` fait avancer le trajet, le travail et le retour. Le prélèvement a lieu à la fin du travail, et le crédit au retour au camp. Chaque ordre réserve la place nécessaire dans le stock et fixe l’usage de l’outil. La production des bâtiments tient compte de cette place réservée.
 
-`deposits` contient les ressources de surface encore visibles. `sites` conserve les emplacements d’origine utilisables pour l’extraction. Une récolte efface sa surface et laisse le site disponible pour le bâtiment prévu.
+`sites` conserve les emplacements d’origine. `deposit_remaining` donne la réserve commune au villageois et à l’extracteur. `deposits` recense les gisements qui ont encore des unités. Le dernier prélèvement est limité au solde et retire le gisement de `deposits` lorsqu’il atteint zéro. Un site épuisé peut accueillir une construction ordinaire.
+
+Un extracteur compatible peut prendre le relais après le prélèvement du villageois ou avant le prélèvement d’un trajet automatique. Une charge déjà prélevée est livrée. Si le villageois revient à vide, la place réservée pour sa charge est libérée dès la construction.
 
 Les trajets utilisent `AStarGrid2D` avec diagonales sûres et distance euclidienne cumulée. Vérifier l’eau, les coins de berge et le passage par le pont lorsqu’un déplacement change. Les cases du pont restent praticables et libres de construction dans le fonctionnement actuel.
 
 `place`, `craft`, `demolish` et `advance` réalisent leurs vérifications et modifications d’état. Utiliser ces entrées pour les actions du jeu. Les méthodes `*_reason` portent les explications affichées au joueur.
 
-`tick()` traite les recettes et fournit les événements de production avec la case, les sorties et l’indication de première production. Le code d’interface s’en sert pour les gains et l’inspection. Une recette bloquée doit conserver des stocks cohérents.
+`tick()` traite les recettes et fournit les événements avec la case, les quantités produites et l’indication de première production. Un extracteur dont le gisement est vide passe à l’état `exhausted`. Une recette bloquée conserve la réserve et les stocks.
 
 ## Vérifier le changement demandé
 
-Choisir une vérification observable adaptée au changement, par exemple une cible récoltée une seule fois, une livraison créditée au retour, une recette avec intrants manquants ou un passage d’âge dont les stocks sont dépensés. Couvrir la pause et la vitesse si le temps de simulation est modifié.
+Choisir une vérification observable adaptée au changement. Pour la récolte, contrôler plusieurs livraisons après un seul ordre, le dernier prélèvement partiel ou le relais par un bâtiment. Pour la production et la progression, vérifier les blocages par manque d’intrants et la dépense des stocks lors d’un changement d’âge. Couvrir la pause et la vitesse si le temps de simulation est modifié.
 
 Le skill [aube-verification](../aube-verification/SKILL.md) décrit l’exécution avec Godot et les limites du mode headless. Les chiffres précis de rendement et de durée sont définis dans le code courant.

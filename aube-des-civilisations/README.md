@@ -2,6 +2,8 @@
 
 Ce README rassemble la chronologie de création du jeu et les repères nécessaires à sa reprise par un autre agent IA. Il remplace l’ancien guide de jeu à la demande de l’utilisateur. État documenté au 3 décembre 2026.
 
+Toute modification du projet doit inclure la mise à jour du README, des skills et des autres guides concernés pour les agents IA. Cette vérification fait partie des conditions de fin du travail. Voir [AGENTS.md](AGENTS.md#mise-à-jour-obligatoire-de-la-documentation).
+
 Le projet se trouve dans `/home/velryndor/Documents/CUI/Master-thesis/aube-des-civilisations`. Le dossier parent contenait déjà `arena-fps` et `beam-godot` lors de la demande initiale. Aube des civilisations a été créé comme projet Godot dédié dans son propre sous-dossier.
 
 ## Demande fondatrice
@@ -26,11 +28,11 @@ Une sauvegarde JSON locale, manuelle et automatique, avait également été ajou
 
 L’utilisateur a demandé qu’un villageois se rende réellement sur le gisement et que la ressource disparaisse. La simulation a donc reçu une file d’ordres de récolte et quatre états du villageois, `idle`, `outbound`, `working` et `returning`.
 
-Le clic assigne un ordre. Le villageois marche jusqu’à la cible, travaille sur place, fait disparaître la ressource de surface, puis revient avec une charge visible. Les stocks sont crédités à son arrivée au camp. Plusieurs ressources distinctes peuvent être mises en file. Une même cible est réservée pendant son ordre, ce qui évite les récoltes en double et la construction sur une ressource encore en cours de collecte.
+Dans cette version, un clic assignait un seul trajet. Le villageois marchait jusqu’à la cible, faisait disparaître la ressource de surface à la fin du travail, puis revenait au camp avec une charge visible. Les stocks étaient crédités à son arrivée. Plusieurs ressources distinctes pouvaient être mises en file et chaque cible restait réservée pendant son ordre.
 
 La capacité des stocks est réservée pour les chargements attendus. Les bâtiments producteurs tiennent compte de cette réservation afin que le retour du villageois puisse être crédité intégralement.
 
-Les ressources de surface récoltées restent épuisées. La simulation conserve séparément les sites d’origine dans `sites` et les ressources de surface restantes dans `deposits`. Un site récolté peut toujours accueillir son bâtiment d’extraction. Ce choix permet de continuer la progression après avoir ramassé les ressources visibles. Un terrain libéré peut également accueillir une construction ordinaire.
+La simulation distinguait déjà les emplacements d’origine dans `sites` et les ressources de surface dans `deposits`. Une fois sa ressource de surface récoltée, un site pouvait encore accueillir un extracteur ou une construction ordinaire. L’étape 13 introduit une réserve commune à la récolte manuelle et aux extracteurs.
 
 Un pont en bois a été ajouté à la carte pour relier les deux rives. Ses cases sont praticables et doivent rester libres de bâtiments.
 
@@ -38,9 +40,9 @@ Un pont en bois a été ajouté à la carte pour relier les deux rives. Ses case
 
 L’utilisateur a précisé que le bâton était un exemple et que son utilité lui semblait peu claire. L’outil obligatoire a été remplacé par le **Bâton de fouille**, facultatif, coûtant 2 bois. Il accélère la collecte des plantes et fait passer leur rendement de 2 à 4 vivres. La construction et les changements d’âge fonctionnent avant sa fabrication.
 
-L’utilisateur a aussi insisté sur le temps de travail sur place. Une animation et une barre de progression rendent cette phase visible. À vitesse normale, les durées actuelles sont de 2 secondes pour le bois et la pierre, de 2,6 secondes pour les autres gisements, de 1,8 seconde pour les vivres à la main et de 1,1 seconde avec le bâton de fouille. La ressource disparaît à la fin du travail, puis le stock augmente au retour.
+L’utilisateur a aussi insisté sur le temps de travail sur place. Une animation et une barre de progression rendent cette phase visible. À vitesse normale, les durées sont de 2 secondes pour le bois et la pierre, de 2,6 secondes pour les autres gisements, de 1,8 seconde pour les vivres à la main et de 1,1 seconde avec le bâton de fouille.
 
-Les ordres conservent le rendement déterminé lors de leur attribution. L’affichage de l’outil utilisé suit ce rendement, y compris si le joueur fabrique le bâton pendant qu’une récolte antérieure est déjà en file.
+Chaque ordre fixe la charge et l’usage du bâton à son attribution. Fabriquer le bâton pendant qu’une récolte attend en file prend effet sur les ordres suivants.
 
 ### 4. Déplacements diagonaux et traversée de la rivière
 
@@ -54,7 +56,7 @@ La distance parcourue est calculée en distance euclidienne cumulée. La vitesse
 
 L’utilisateur trouvait l’écran trop chargé, les possibilités trop nombreuses et le rôle des bâtiments peu visible. L’interface a été simplifiée autour des stocks, d’un objectif courant et des constructions de l’âge actuel. Les constructions précédentes sont accessibles dans un catalogue séparé. Le bouton de passage d’âge apparaît lorsque ses conditions sont réunies.
 
-Les cartes de construction affichent les rendements par cycle. Cliquer sur un bâtiment placé ouvre sa recette et son état, notamment sa production ou les intrants manquants. Le premier cycle productif d’un nouveau bâtiment affiche son gain. Les gains suivants sont aussi affichés lorsque ce bâtiment est sélectionné. De légers effets de fumée ou de poussière indiquent l’activité des bâtiments concernés. L’abri sert à satisfaire une condition de passage au Néolithique.
+Les cartes de construction affichent les rendements par cycle. Cliquer sur un bâtiment placé ouvre sa recette et son état, notamment sa production ou les intrants manquants. À cette étape, les gains flottaient au-dessus du bâtiment au premier cycle, puis lors des cycles suivants s’il était sélectionné. De légers effets de fumée ou de poussière indiquent l’activité des bâtiments concernés. L’abri sert à satisfaire une condition de passage au Néolithique.
 
 Les messages de gain ont été raccourcis à un nombre, par exemple `+2`, accompagné de l’icône de la ressource. Le survol d’une ressource et le dépôt au camp utilisent cette présentation.
 
@@ -114,6 +116,31 @@ Le panneau de construction s’ajuste aussi en hauteur, grandit et rétrécit ve
 
 La demande du 3 décembre 2026 ajoute trois skills locaux dans `.agents/skills/`, consacrés à la simulation, à l’interface et à la vérification dans Godot. Un `AGENTS.md` sert de point d’entrée pour les retrouver. Ce README rassemble l’historique à la place de l’ancien contenu, afin qu’un nouvel agent puisse distinguer les comportements actuels des étapes remplacées.
 
+### 13. Placement plus lisible et gisements finis, le 3 décembre 2026
+
+Cette version ajoutait des cadres verts sur les parcelles libres et des cadres dorés sur les gisements compatibles. La case sous le pointeur affichait aussi une coche ou une croix au-dessus du bâtiment. Le panneau de placement explique les refus et affiche la réserve d’un gisement constructible.
+
+La carte passe de 523 à 395 gisements. La génération retire un site sur quatre pour chaque type de ressource dans l’ordre de lecture de la carte.
+
+Chaque site possède une réserve commune à la récolte manuelle et à l’extraction. Les capacités définies dans `Catalog.DEPOSIT_CAPACITY` sont de 80 bois, 120 pierres, 24 vivres, 240 unités de pétrole et 180 unités pour les autres ressources brutes. La dernière récolte ou le dernier cycle prélève le reliquat. Une ressource non bâtie disparaît à zéro et la case redevient constructible pour un bâtiment ordinaire.
+
+À zéro, chacun des neuf extracteurs affiche le même point d’exclamation orange. L’inspection indique « Gisement épuisé · production arrêtée » et donne la réserve restante sur la capacité initiale. La démolition conserve le solde restant du site.
+
+Ces règles remplacent la récolte unique décrite aux étapes 2 et 3. La simulation conserve les emplacements d’origine dans `sites`, les réserves dans `deposit_remaining` et les gisements actifs dans `deposits`.
+
+### 14. Récolte continue et placement simplifié
+
+Chaque cycle productif affiche le gain au-dessus du bâtiment, même sans sélection. En mode construction, la silhouette et un carré vert ou rouge indiquent la case visée et sa validité. Les extracteurs affichent aussi des repères dorés sur les gisements compatibles, même avant de réunir le coût du bâtiment.
+
+Après une livraison au camp et une fois les ordres manuels en file terminés, le villageois retourne au dernier gisement dont l’ordre a été accepté. La collecte s’arrête à l’épuisement ou quand le stock ne peut plus recevoir la prochaine charge. Après avoir libéré de la place, cliquer de nouveau sur le gisement relance la collecte. Un extracteur peut prendre le relais pendant une tournée automatique. Le villageois livre au camp toute charge déjà récoltée.
+
+Les tests couvrent la récolte répétée, les réserves, le placement, les gains hors sélection et la progression jusqu’à l’orbite. Ils s’exécutent depuis la racine du projet après l’import des ressources.
+
+```bash
+godot --headless --path . --fixed-fps 60 --script res://tests/finite_resources.gd
+godot --headless --path . --fixed-fps 60 --script res://tests/placement_ui.gd
+```
+
 ## État du jeu à la fin de cette chronologie
 
 Le projet comprend 17 ressources, sept âges et 20 définitions de bâtiments, dont le campement initial et 19 constructions disponibles au joueur. La progression et les coûts exacts sont définis dans `scripts/catalog.gd`.
@@ -128,7 +155,7 @@ Le projet comprend 17 ressources, sept âges et 20 définitions de bâtiments, d
 | Ère numérique | Silice et circuits électroniques |
 | Ère spatiale | Titane, modules orbitaux et pas de tir |
 
-Le villageois effectue les récoltes manuelles. Les bâtiments produisent automatiquement par cycles de 2,4 secondes à vitesse 1×, avec des réglages 1×, 2× et 4×. La collecte de bois et de pierre rapporte 4 unités par site, celle des autres gisements bruts 2 unités, et celle des vivres 2 ou 4 selon l’outil. Les stocks sont plafonnés à 9999.
+Le villageois effectue les récoltes manuelles. Les bâtiments produisent automatiquement par cycles de 2,4 secondes à vitesse 1×, avec des réglages 1×, 2× et 4×. Chaque récolte manuelle rapporte jusqu’à 4 unités de bois ou de pierre, 2 unités des autres gisements bruts, et 2 ou 4 vivres selon l’outil, dans la limite de la réserve du site. Les gisements sont finis et la carte en contient 395. Les stocks sont plafonnés à 9999.
 
 Le jeu commence au Paléolithique avec un campement et des stocks vides à chaque lancement. La partie peut continuer après le premier lancement orbital.
 

@@ -93,6 +93,7 @@ const DEPOSITS := [
 static func generate() -> Dictionary:
 	var terrain: Dictionary = {}
 	var deposits: Dictionary = {}
+	var resource_counts: Dictionary = {}
 	for y in range(MAP_SIZE.y):
 		for x in range(MAP_SIZE.x):
 			var cell := Vector2i(x, y)
@@ -101,5 +102,10 @@ static func generate() -> Dictionary:
 			if TERRAIN_TYPES.has(ground_code):
 				terrain[cell] = TERRAIN_TYPES[ground_code]
 			if RESOURCE_TYPES.has(resource_code):
-				deposits[cell] = RESOURCE_TYPES[resource_code]
+				var resource_id: String = RESOURCE_TYPES[resource_code]
+				var count: int = resource_counts.get(resource_id, 0) + 1
+				resource_counts[resource_id] = count
+				# Keep three sites out of four for each resource, deterministically.
+				if count % 4 != 0:
+					deposits[cell] = resource_id
 	return {"terrain": terrain, "deposits": deposits, "camp_cell": CAMP_CELL, "map_size": MAP_SIZE}

@@ -6,6 +6,13 @@ const FOOD_HAND_YIELD := 2
 const FOOD_TOOL_YIELD := 4
 const STOCK_LIMIT := 9999
 
+# Manual harvests and extraction buildings draw from the same finite reserve.
+const DEPOSIT_CAPACITY := {
+	"wood": 80, "stone": 120, "food": 24,
+	"copper": 180, "tin": 180, "iron": 180, "coal": 180,
+	"oil": 240, "silica": 180, "titanium": 180,
+}
+
 const RESOURCES := {
 	"wood": {"name": "Bois", "color": Color("ce9a66"), "age": 0},
 	"stone": {"name": "Pierre", "color": Color("b9c9d2"), "age": 0},
@@ -39,7 +46,7 @@ const BUILDINGS := {
 		"input": {}, "output": {}, "deposit": "",
 	},
 	"lumber_camp": {
-		"name": "Camp de bûcherons", "description": "Produit du bois sur un site forestier, même après une récolte manuelle.",
+		"name": "Camp de bûcherons", "description": "Exploite la réserve de bois d’un site forestier.",
 		"category": "Collecte", "age": 0, "cost": {"wood": 5, "stone": 3},
 		"input": {}, "output": {"wood": 3}, "deposit": "wood",
 	},

@@ -39,7 +39,7 @@ var _cursor := Vector2i(-1, -1)
 var _cursor_valid := false
 var _cursor_mode := ""
 var _ghost_id := ""
-var _build_target := ""
+var _placement_id := ""
 var _building_count := -1
 var _deposit_count := -1
 var _worker_position := Vector2.ZERO
@@ -49,6 +49,7 @@ var _worker_paused := false
 var _time := 0.0
 var _effect_timer := 0.0
 var _flashes: Array[Dictionary] = []
+var _last_flash_by_cell: Dictionary = {}
 var _was_victorious := false
 var _launch_time := -10.0
 
@@ -71,6 +72,7 @@ func bind(simulation: Simulation) -> void:
 	_was_victorious = _sim.won
 	_launch_time = -10.0
 	_flashes.clear()
+	_last_flash_by_cell.clear()
 	clear_cursor()
 	queue_redraw()
 
@@ -103,8 +105,6 @@ func cell_at(local_position: Vector2) -> Vector2i:
 	var tile := Vector2i(floori(local_position.x / TILE_SIZE), floori(local_position.y / TILE_SIZE))
 	if _sim == null or _atlas_pixels == null:
 		return tile
-	if not _build_target.is_empty() and _sim.sites.get(tile) == _build_target and not _sim.deposits.has(tile):
-		return tile
 	# Match the back-to-front rendering order when a sprite overhangs its tile.
 	for y in range(tile.y + 1, tile.y - 1, -1):
 		for x in range(tile.x + 1, tile.x - 2, -1):
@@ -135,10 +135,12 @@ func clear_cursor() -> void:
 	set_cursor(Vector2i(-1, -1), false)
 
 
-func set_build_target(deposit: String) -> void:
-	if _build_target == deposit:
+func set_build_preview(building_id: String) -> void:
+	if not building_id.is_empty() and Simulation.Catalog.BUILDINGS[building_id].deposit.is_empty():
+		building_id = ""
+	if _placement_id == building_id:
 		return
-	_build_target = deposit
+	_placement_id = building_id
 	queue_redraw()
 
 
@@ -157,15 +159,15 @@ func flash_resource(cell: Vector2i, resource: String, amount: int) -> void:
 
 func _add_flash(cell: Vector2i, label: String, color: Color, resource: String) -> void:
 	var lift := 0.0
-	for previous in _flashes:
-		if previous.cell == cell and _time - previous.started < 0.22:
-			lift = maxf(lift, float(previous.lift) + 10.0)
-	_flashes.append({
+	var previous: Dictionary = _last_flash_by_cell.get(cell, {})
+	if not previous.is_empty() and _time - previous.started < 0.22:
+		lift = minf(float(previous.lift) + 10.0, 24.0)
+	var entry := {
 		"cell": cell, "label": label, "color": color, "resource": resource,
-		"started": _time, "lift": minf(lift, 24.0),
-	})
-	if _flashes.size() > 40:
-		_flashes.pop_front()
+		"started": _time, "lift": lift,
+	}
+	_flashes.append(entry)
+	_last_flash_by_cell[cell] = entry
 
 
 func _process(delta: float) -> void:
@@ -187,8 +189,11 @@ func _process(delta: float) -> void:
 		_launch_time = _time
 		queue_redraw()
 	_was_victorious = _sim.won
-	while not _flashes.is_empty() and _time - float(_flashes[0].started) > FLASH_DURATION:
-		_flashes.pop_front()
+	var expired := 0
+	while expired < _flashes.size() and _time - float(_flashes[expired].started) > FLASH_DURATION:
+		expired += 1
+	if expired > 0:
+		_flashes = _flashes.slice(expired)
 	if _effects != null and _effect_timer >= 1.0 / 30.0:
 		_effect_timer = 0.0
 		_effects.queue_redraw()
@@ -215,8 +220,9 @@ func _draw() -> void:
 
 	_draw_build_targets()
 	if has_cursor:
-		if _cursor_mode == "build" and _cursor_valid and SLOTS.has(_ghost_id):
-			_draw_sprite(self, _ghost_id, cell_center(_cursor), Color(1.0, 1.0, 1.0, 0.62))
+		if _cursor_mode == "build" and SLOTS.has(_ghost_id):
+			var tint := Color("bff5aa") if _cursor_valid else Color("ff8d83")
+			_draw_sprite(self, _ghost_id, cell_center(_cursor), Color(tint, 0.72))
 		_draw_selection(selection, outline)
 
 
@@ -294,24 +300,37 @@ func _cursor_color() -> Color:
 	if _cursor_mode == "inspect":
 		return Color("f0dcab")
 	if not _cursor_valid:
-		return Color("e99178")
+		return Color("ff796c")
 	if _cursor_mode == "demolish":
 		return Color("efba7e")
-	return Color("d6eb9c")
+	return Color("b3f47f")
 
 
 func _draw_selection(selection: Rect2, color: Color) -> void:
-	draw_rect(selection.grow(-0.5), Color(color, 0.55), false, 1.0)
-	_draw_corners(selection.position, color, 5)
+	if _cursor_mode == "build":
+		draw_rect(selection.grow(-1.5), Color("18251e"), false, 4.0)
+		draw_rect(selection.grow(-1.5), color, false, 2.0)
+	else:
+		draw_rect(selection.grow(-0.5), Color(color, 0.55), false, 1.0)
+		_draw_corners(selection.position, color, 5)
 
 
 func _draw_build_targets() -> void:
-	if _build_target.is_empty():
+	if _placement_id.is_empty():
 		return
-	var color := Color("edcd88d9")
-	for cell in _sim.sites:
-		if _sim.sites[cell] == _build_target and not _sim.buildings.has(cell) and cell != _cursor:
-			_draw_corners(Vector2(cell) * TILE_SIZE, color, 3)
+	var visible_area := get_canvas_transform().affine_inverse() * get_viewport_rect()
+	var first := Vector2i((visible_area.position / TILE_SIZE).floor()).max(Vector2i.ZERO)
+	var last := Vector2i((visible_area.end / TILE_SIZE).ceil()).min(_sim.map_size)
+	for y in range(first.y, last.y):
+		for x in range(first.x, last.x):
+			var cell := Vector2i(x, y)
+			if cell == _cursor or not _sim.placement_reason(_placement_id, cell).is_empty():
+				continue
+			var tile := Rect2(Vector2(cell) * TILE_SIZE, Vector2.ONE * TILE_SIZE)
+			draw_rect(tile.grow(-1.5), Color("efc77533"))
+			draw_rect(tile.grow(-1.5), Color("18251e"), false, 3.0)
+			draw_rect(tile.grow(-1.5), Color("ffdc88"), false, 1.0)
+			_draw_corners(tile.position, Color("ffdc88"), 6)
 
 
 func _draw_corners(origin: Vector2, color: Color, length: int) -> void:
@@ -331,12 +350,31 @@ func _draw_effects() -> void:
 	_draw_gather_orders()
 	_draw_worker()
 	_draw_launch()
+	_draw_exhausted_buildings()
 	_draw_flashes()
 
 
+func _draw_exhausted_buildings() -> void:
+	var color := Color("ffcb86")
+	for cell in _sim.buildings:
+		if _sim.production_state(cell) != "exhausted":
+			continue
+		var center := cell_center(cell) + Vector2(4, -4)
+		_effects.draw_circle(center, 7.5, Color("30251e"))
+		_effects.draw_arc(center, 6.0, 0, TAU, 24, color, 1.5)
+		_effects.draw_rect(Rect2(center + Vector2(-1, -4), Vector2(2, 5)), color)
+		_effects.draw_rect(Rect2(center + Vector2(-1, 2), Vector2(2, 2)), color)
+
+
 func _draw_flashes() -> void:
+	if _flashes.is_empty():
+		return
+	var visible_area := (get_global_transform_with_canvas().affine_inverse() * get_viewport_rect()).grow(TILE_SIZE * 3)
 	var font := ThemeDB.fallback_font
 	for entry in _flashes:
+		var center := cell_center(entry.cell)
+		if not visible_area.has_point(center):
+			continue
 		var age := _time - float(entry.started)
 		var opacity := clampf((FLASH_DURATION - age) * 3.4, 0.0, 1.0)
 		var label: String = entry.label
@@ -344,7 +382,7 @@ func _draw_flashes() -> void:
 		var label_width := font.get_string_size(label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8).x
 		var row_width := label_width if resource.is_empty() else label_width + 14.0
 		var offset := Vector2(-row_width / 2.0, -16 - 15 * age - float(entry.lift))
-		var baseline := (cell_center(entry.cell) + offset).round()
+		var baseline := (center + offset).round()
 		_effects.draw_string_outline(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, 2, Color(0.10, 0.17, 0.16, opacity))
 		_effects.draw_string(font, baseline, label, HORIZONTAL_ALIGNMENT_LEFT, -1, 8, Color(entry.color, opacity))
 		if not resource.is_empty():
@@ -413,7 +451,7 @@ func _draw_gather_orders() -> void:
 	var font := ThemeDB.fallback_font
 	for index in range(_sim.gather_orders.size()):
 		var cell: Vector2i = _sim.gather_orders[index]
-		if not _sim.deposits.has(cell) or (index == 0 and _sim.worker_state == "working"):
+		if not _sim.deposits.has(cell) or _sim.buildings.has(cell) or (index == 0 and _sim.worker_state == "working"):
 			continue
 		var center := cell_center(cell) + Vector2(9, -10)
 		var border := Color("f0cd84") if index == 0 else Color("b6a778")
@@ -438,7 +476,7 @@ func _draw_worker() -> void:
 		frame = "worker_work_%d" % swing
 
 	_effects.draw_set_transform(center.round(), 0.0, Vector2(_worker_facing, 1.0))
-	if state == "returning":
+	if state == "returning" and not _sim.worker_resource.is_empty():
 		_draw_haul(_sim.worker_resource)
 	if state == "working" and _sim.worker_uses_tool:
 		var grip := Vector2(6, -10) if swing == 0 else Vector2(7, -5)

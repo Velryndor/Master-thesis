@@ -14,6 +14,7 @@ var buildings: Dictionary = {}
 var terrain: Dictionary = {}
 var deposits: Dictionary = {}
 var sites: Dictionary = {}
+var deposit_remaining: Dictionary = {}
 var map_size: Vector2i = Vector2i.ZERO
 var camp: Vector2i = Vector2i.ZERO
 var gather_orders: Array[Vector2i] = []
@@ -23,7 +24,7 @@ var worker_target := NO_TARGET
 var worker_resource := ""
 var worker_uses_tool: bool:
 	get:
-		return worker_resource == "food" and _order_amounts.get(worker_target) == Catalog.FOOD_TOOL_YIELD
+		return _order_tools.get(worker_target, false)
 var worker_work_progress: float:
 	get:
 		return clampf(_worker_elapsed / _phase_duration(), 0.0, 1.0) if worker_state == "working" else 0.0
@@ -36,7 +37,10 @@ var _route_cache: Dictionary = {}
 var _worker_path: Array[Vector2i] = []
 var _worker_distances := PackedFloat64Array()
 var _worker_elapsed := 0.0
+var _repeat_target := NO_TARGET
+var _repeating_order := false
 var _order_amounts: Dictionary = {}
+var _order_tools: Dictionary = {}
 var _reserved: Dictionary = {}
 
 
@@ -45,6 +49,9 @@ func new_game() -> void:
 	terrain = layout.terrain
 	sites = layout.deposits
 	deposits = sites.duplicate()
+	deposit_remaining.clear()
+	for cell in sites:
+		deposit_remaining[cell] = Catalog.DEPOSIT_CAPACITY[sites[cell]]
 	map_size = layout.map_size
 	camp = layout.camp_cell
 	age = 0
@@ -60,7 +67,10 @@ func new_game() -> void:
 	_pathfinder = _make_pathfinder(AStarGrid2D.DIAGONAL_MODE_ONLY_IF_NO_OBSTACLES)
 	_route_cache.clear()
 	gather_orders.clear()
+	_repeat_target = NO_TARGET
+	_repeating_order = false
 	_order_amounts.clear()
+	_order_tools.clear()
 	_reserved.clear()
 	_begin_order()
 
@@ -85,7 +95,7 @@ func gather_reason(cell: Vector2i) -> String:
 		return "Cette récolte est déjà prévue."
 	if not deposits.has(cell):
 		if sites.has(cell):
-			return "La ressource de surface a déjà été récoltée."
+			return "Ce gisement est épuisé."
 		return "Il n'y a rien à récolter ici."
 	if buildings.has(cell):
 		return "Ce gisement est déjà exploité par un bâtiment."
@@ -95,7 +105,7 @@ func gather_reason(cell: Vector2i) -> String:
 		return "Cette ressource devient exploitable à l'époque « %s »." % Catalog.AGES[resource.age].name
 	if _route_to(cell).is_empty():
 		return "Le villageois ne peut pas atteindre cette case."
-	if _gather_yield(resource_id, tool) > _free_stock(resource_id):
+	if mini(_gather_yield(resource_id, tool), remaining_at(cell)) > _free_stock(resource_id):
 		return "Il manque de la place pour cette récolte dans le stock de %s." % resource.name.to_lower()
 	return ""
 
@@ -103,19 +113,27 @@ func gather_reason(cell: Vector2i) -> String:
 func gather_amount(cell: Vector2i) -> int:
 	if not gather_reason(cell).is_empty():
 		return 0
-	return _gather_yield(deposits[cell], tool)
+	return mini(_gather_yield(deposits[cell], tool), remaining_at(cell))
 
 
 func gather(cell: Vector2i) -> bool:
+	if not _queue_gather(cell):
+		return false
+	_repeat_target = cell
+	if worker_state == "idle":
+		_begin_order()
+	return true
+
+
+func _queue_gather(cell: Vector2i) -> bool:
 	var amount := gather_amount(cell)
 	if amount == 0:
 		return false
 	var resource_id: String = deposits[cell]
 	gather_orders.append(cell)
 	_order_amounts[cell] = amount
+	_order_tools[cell] = resource_id == "food" and tool
 	_reserved[resource_id] = _reserved.get(resource_id, 0) + amount
-	if worker_state == "idle":
-		_begin_order()
 	return true
 
 
@@ -133,17 +151,16 @@ func update_harvest(delta: float) -> Array[Dictionary]:
 			"outbound":
 				worker_state = "working"
 			"working":
-				deposits.erase(worker_target)
+				_extract(worker_target, _order_amounts[worker_target])
 				events.append(_harvest_event("harvested"))
 				worker_state = "returning"
 			"returning":
 				var amount: int = _order_amounts[worker_target]
-				_reserved[worker_resource] -= amount
-				_add(worker_resource, amount)
-				events.append(_harvest_event("deposited"))
-				_order_amounts.erase(worker_target)
-				gather_orders.pop_front()
-				_begin_order()
+				if amount > 0:
+					_reserved[worker_resource] -= amount
+					_add(worker_resource, amount)
+					events.append(_harvest_event("deposited"))
+				_finish_order()
 		_update_worker_position()
 	return events
 
@@ -163,6 +180,15 @@ func craft() -> bool:
 
 
 func place_reason(id: String, cell: Vector2i) -> String:
+	var reason := placement_reason(id, cell)
+	if not reason.is_empty():
+		return reason
+	return _stock_shortage(Catalog.BUILDINGS[id].cost)
+
+
+# Terrain eligibility is independent of stock, so placement guides remain useful
+# while the player gathers the construction cost.
+func placement_reason(id: String, cell: Vector2i) -> String:
 	if not Catalog.BUILDINGS.has(id) or id == "camp":
 		return "Ce bâtiment ne peut pas être construit."
 	var definition: Dictionary = Catalog.BUILDINGS[id]
@@ -171,11 +197,9 @@ func place_reason(id: String, cell: Vector2i) -> String:
 	if buildings.has(cell):
 		return "Cette case est déjà occupée."
 	if _order_amounts.has(cell) and deposits.has(cell):
-		return "Attendez que le villageois ait récolté cette ressource."
-	var terrain_reason := _terrain_reason(definition, cell, deposits)
-	if not terrain_reason.is_empty():
-		return terrain_reason
-	return _stock_shortage(definition.cost)
+		if cell != worker_target or (worker_state != "returning" and not _repeating_order):
+			return "Attendez que le villageois ait récolté cette ressource."
+	return _terrain_reason(definition, cell, deposits)
 
 
 func place(id: String, cell: Vector2i) -> bool:
@@ -183,6 +207,10 @@ func place(id: String, cell: Vector2i) -> bool:
 		return false
 	_spend(Catalog.BUILDINGS[id].cost)
 	buildings[cell] = id
+	if cell == _repeat_target:
+		_repeat_target = NO_TARGET
+	if cell == worker_target and worker_state != "returning":
+		_return_empty()
 	return true
 
 
@@ -242,9 +270,10 @@ func tick() -> Array[Dictionary]:
 		if definition.output.is_empty() or not cells_by_building.has(id):
 			continue
 		for cell in cells_by_building[id]:
-			if _produce(cell, definition):
+			var output := _produce(cell, definition)
+			if not output.is_empty():
 				events.append({
-					"cell": cell, "output": definition.output.duplicate(), "started": not _started_producers.has(cell),
+					"cell": cell, "output": output, "started": not _started_producers.has(cell),
 				})
 				_started_producers[cell] = true
 	return events
@@ -256,6 +285,8 @@ func production_state(cell: Vector2i) -> String:
 	var definition: Dictionary = Catalog.BUILDINGS[buildings[cell]]
 	if definition.output.is_empty():
 		return "service"
+	if not definition.deposit.is_empty() and remaining_at(cell) == 0:
+		return "exhausted"
 	if not _last_production.has(cell):
 		return "waiting"
 	return "working" if _last_production[cell].is_empty() else "blocked"
@@ -271,7 +302,19 @@ func production_status(cell: Vector2i) -> String:
 			return "En production"
 		"blocked":
 			return _last_production[cell]
+		"exhausted":
+			return "Gisement épuisé · production arrêtée"
 	return ""
+
+
+func remaining_at(cell: Vector2i) -> int:
+	return deposit_remaining.get(cell, 0)
+
+
+func _extract(cell: Vector2i, amount: int) -> void:
+	deposit_remaining[cell] = maxi(0, remaining_at(cell) - amount)
+	if remaining_at(cell) == 0:
+		deposits.erase(cell)
 
 
 func _gather_yield(resource_id: String, has_tool: bool) -> int:
@@ -325,19 +368,40 @@ func _begin_order() -> void:
 	_worker_distances = _cumulative_distances(_worker_path)
 
 
-func _order_duration(phase: String, travel_distance: float, resource_id: String, amount: int) -> float:
+func _finish_order() -> void:
+	_order_amounts.erase(worker_target)
+	_order_tools.erase(worker_target)
+	gather_orders.pop_front()
+	_repeating_order = false
+	if worker_target == _repeat_target:
+		_repeating_order = _queue_gather(worker_target)
+		if not _repeating_order:
+			_repeat_target = NO_TARGET
+	_begin_order()
+
+
+func _return_empty() -> void:
+	_reserved[worker_resource] -= _order_amounts[worker_target]
+	_order_amounts[worker_target] = 0
+	# Mirror the elapsed travel time to turn around at the worker's current position.
+	_worker_elapsed = _phase_duration() - _worker_elapsed if worker_state == "outbound" else 0.0
+	worker_resource = ""
+	worker_state = "returning"
+
+
+func _order_duration(phase: String, travel_distance: float, resource_id: String, uses_tool: bool) -> float:
 	if phase != "working":
 		return travel_distance / WORKER_SPEED
 	match resource_id:
 		"wood", "stone":
 			return 2.0
 		"food":
-			return 1.1 if amount == Catalog.FOOD_TOOL_YIELD else 1.8
+			return 1.1 if uses_tool else 1.8
 	return 2.6
 
 
 func _phase_duration() -> float:
-	return _order_duration(worker_state, _worker_distances[-1], worker_resource, _order_amounts[worker_target])
+	return _order_duration(worker_state, _worker_distances[-1], worker_resource, worker_uses_tool)
 
 
 func _update_worker_position() -> void:
@@ -372,8 +436,10 @@ func _terrain_reason(definition: Dictionary, cell: Vector2i, live_deposits: Dict
 		return "Le pont doit rester libre pour le passage."
 	if not definition.deposit.is_empty() and sites.get(cell) != definition.deposit:
 		return "Placez le bâtiment sur un site « %s »." % Catalog.RESOURCES[definition.deposit].name
+	if not definition.deposit.is_empty() and remaining_at(cell) == 0:
+		return "Ce gisement est épuisé. Choisissez un autre site."
 	if definition.deposit.is_empty() and live_deposits.has(cell):
-		return "Choisissez un terrain libre ou récoltez d'abord la ressource de cette case."
+		return "Choisissez un terrain libre ou épuisez le gisement de cette case."
 	return ""
 
 
@@ -401,17 +467,24 @@ func _free_stock(resource_id: String) -> int:
 	return Catalog.STOCK_LIMIT - resources[resource_id] - _reserved.get(resource_id, 0)
 
 
-func _produce(cell: Vector2i, definition: Dictionary) -> bool:
+func _produce(cell: Vector2i, definition: Dictionary) -> Dictionary:
+	var output: Dictionary = definition.output.duplicate()
+	var deposit: String = definition.deposit
+	if not deposit.is_empty():
+		if remaining_at(cell) == 0:
+			return {}
+		output[deposit] = mini(output[deposit], remaining_at(cell))
 	if not can_afford(definition.input):
 		_last_production[cell] = _stock_shortage(definition.input)
-		return false
-	for resource_id in definition.output:
-		if definition.output[resource_id] > _free_stock(resource_id):
+		return {}
+	for resource_id in output:
+		if output[resource_id] > _free_stock(resource_id):
 			_last_production[cell] = "Stock plein"
-			return false
+			return {}
 	_spend(definition.input)
-	for resource_id in definition.output:
-		_add(resource_id, definition.output[resource_id])
+	if not deposit.is_empty():
+		_extract(cell, output[deposit])
+	for resource_id in output:
+		_add(resource_id, output[resource_id])
 	_last_production[cell] = ""
-	return true
-
+	return output

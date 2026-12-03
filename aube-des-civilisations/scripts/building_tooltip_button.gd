@@ -68,6 +68,9 @@ func _make_custom_tooltip(_for_text: String) -> Object:
 		"Consumption", "Consommation / cycle", building.get("input", {}), LIGHT, "Aucune"
 	))
 	content.add_child(_placement())
+	var deposit: String = building.get("deposit", "")
+	if not deposit.is_empty():
+		content.add_child(_label("Réserve limitée : jusqu’à %d unités par site. Partagée avec la récolte manuelle." % Catalog.DEPOSIT_CAPACITY[deposit], 13, MUTED, true))
 	refresh_costs(available_resources)
 	return panel
 

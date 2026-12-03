@@ -29,7 +29,6 @@ var _dragging := false
 var _cursor_cell := INVALID_CELL
 var _cursor_valid := false
 var _cursor_mode := ""
-var _new_producers: Dictionary = {}
 
 
 func _ready() -> void:
@@ -176,8 +175,7 @@ func _set_mode(next: String, id := "") -> void:
 	selected_building = id
 	if mode != "gather":
 		hud.clear_selection()
-	var target: String = Catalog.BUILDINGS[id].deposit if mode == "build" else ""
-	world.set_build_target(target)
+	world.set_build_preview(id if mode == "build" else "")
 	_hide_world_cursor()
 	hud.set_mode(mode, selected_building)
 	_describe_action(INVALID_CELL)
@@ -189,7 +187,7 @@ func _craft() -> void:
 		hud.notify(reason, false)
 		return
 	if sim.craft():
-		hud.notify("Bâton de fouille fabriqué. Le villageois rapporte désormais %d vivres par buisson." % Catalog.FOOD_TOOL_YIELD)
+		hud.notify("Bâton de fouille fabriqué. Le villageois rapporte désormais jusqu’à %d vivres par récolte." % Catalog.FOOD_TOOL_YIELD)
 		world.flash(sim.camp, Catalog.TOOL_NAME, GOOD)
 		_after_action()
 
@@ -202,8 +200,6 @@ func _use_tool(cell: Vector2i) -> void:
 			if not sim.place(selected_building, cell):
 				hud.notify(sim.place_reason(selected_building, cell), false)
 				return
-			if not Catalog.BUILDINGS[selected_building].output.is_empty():
-				_new_producers[cell] = true
 		_:
 			if sim.buildings.has(cell):
 				hud.select_cell(cell)
@@ -223,22 +219,18 @@ func _demolish(cell: Vector2i) -> void:
 	if not sim.demolish(cell):
 		hud.notify(sim.demolish_reason(cell), false)
 		return
-	_new_producers.erase(cell)
 	hud.clear_selection()
 	_after_action()
 
 
 func _run_production_cycle() -> void:
-	var inspected := hud.inspected_cell()
 	for event in sim.tick():
-		var first_output: bool = event.started and _new_producers.erase(event.cell)
-		if first_output or event.cell == inspected:
-			for resource in event.output:
-				world.flash_resource(event.cell, resource, event.output[resource])
+		for resource in event.output:
+			world.flash_resource(event.cell, resource, event.output[resource])
 
 
 func _update_villager(delta: float) -> void:
-	if sim.gather_orders.is_empty():
+	if sim.worker_state == "idle":
 		return
 	var events := sim.update_harvest(delta)
 	for event in events:
@@ -308,10 +300,7 @@ func _movement_key(key: Key) -> bool:
 
 func _pointer_cell(local_position: Vector2) -> Vector2i:
 	if mode == "build":
-		var tile := Vector2i((local_position / WorldView.TILE_SIZE).floor())
-		var deposit: String = Catalog.BUILDINGS[selected_building].deposit
-		if deposit.is_empty() or sim.sites.get(tile, "") == deposit:
-			return tile
+		return Vector2i((local_position / WorldView.TILE_SIZE).floor())
 	return world.cell_at(local_position)
 
 
@@ -350,15 +339,19 @@ func _describe_action(cell: Vector2i) -> void:
 	if mode == "build":
 		hud.set_yield_preview("", 0)
 		var definition: Dictionary = Catalog.BUILDINGS[selected_building]
-		var hint := "Cliquez sur un terrain libre."
+		var hint := "Choisissez un terrain libre · Clic droit pour annuler"
 		if not definition.deposit.is_empty():
-			hint = "Cliquez sur un site marqué."
+			hint = "Sites de %s encadrés en doré · Clic droit pour annuler" % Catalog.RESOURCES[definition.deposit].name.to_lower()
 		var reason := sim.place_reason(selected_building, cell) if _in_map(cell) else ""
+		if _in_map(cell) and reason.is_empty():
+			hint = "Cliquez pour construire"
+			if not definition.deposit.is_empty():
+				hint += " · Réserve : %d" % sim.remaining_at(cell)
 		hud.set_context(definition.name, hint if reason.is_empty() else reason, reason.is_empty())
 		return
 	hud.set_context("", "")
 	var resource: String = sim.deposits.get(cell, "")
-	hud.set_yield_preview(resource, 0 if resource.is_empty() else sim.gather_amount(cell))
+	hud.set_yield_preview(resource, 0 if resource.is_empty() else sim.gather_amount(cell), sim.remaining_at(cell))
 
 
 func _center_camera() -> void:
@@ -398,6 +391,8 @@ func _apply_camera() -> void:
 	_camera_position = _camera_position.clamp(minimum.min(midpoint), maximum.max(midpoint))
 	camera.position = _camera_position.round()
 	camera.force_update_scroll()
+	if mode == "build" and not Catalog.BUILDINGS[selected_building].deposit.is_empty():
+		world.queue_redraw()
 
 
 func _restart() -> void:
@@ -411,7 +406,6 @@ func _reset_interface() -> void:
 	_paused = false
 	_speed = 1
 	_dragging = false
-	_new_producers.clear()
 	world.bind(sim)
 	_set_mode("gather")
 	hud.clear_selection()
